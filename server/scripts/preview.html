@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>e-paper frame</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #888;
+      }
+      body {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        min-height: 100vh;
+      }
+      img {
+        width: min(100vw, calc(100vh * 0.75));
+        height: auto;
+        background: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <img src="frame.png" alt="frame" />
+  </body>
+</html>

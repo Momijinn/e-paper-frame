@@ -1,0 +1,15 @@
+services:
+  frame:
+    build: .
+    init: true
+    ports:
+      - "4321:4321"
+    env_file:
+      - .env
+    environment:
+      CRON_SCHEDULE: "55 5,8,11,14,17,20 * * *"
+    volumes:
+      - ./dist:/app/dist
+      - ./.state:/app/.state
+      - ../image:/photos:ro
+    restart: unless-stopped

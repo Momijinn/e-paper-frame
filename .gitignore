@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.state/
+.env
+device/paperframe/secrets.h
+sample/
+image/
+.DS_Store
