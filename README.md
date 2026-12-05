@@ -148,7 +148,7 @@ arduino-cli upload  --fqbn esp32:esp32:XIAO_ESP32S3:PSRAM=opi -p /dev/cu.usbmode
 ## 既知の注意点
 
 - 画像の色は 6 色の近似です。Seeed の色コードに合わせています（`server/scripts/build.mjs` の `PALETTE` と `PANEL_CODE`）。
-- 実機の表示位置は、中央から左に約 12px ずらす補正（`SHIFT_X = -12`）を入れています。
+- 実機の表示位置は、中央から左に約 15px ずらす補正（`SHIFT_X = -15`）を入れています。
 - 暗い写真はディザリングのノイズが目立つことがあります。
 
 ## ライセンス

@@ -11,8 +11,8 @@ const W = 1200;
 const H = 1600;
 const BOX = { x: 20, y: 180, w: 1160, h: 1140 };
 const PORTRAIT_BOX = { x: 20, y: 60, w: 1160, h: 1400 };
-// 実機の表示位置補正（約 2mm = 12px を左へ）。写真とキャプションを同じだけずらす
-const SHIFT_X = -12;
+// 実機の表示位置補正（約 2.5mm = 15px を左へ）。写真とキャプションを同じだけずらす
+const SHIFT_X = -15;
 
 // 13.3インチ e-paper の6色（Spectra 6 想定）。実機の発色に合わせて調整する
 const PALETTE = [
@@ -27,15 +27,16 @@ const PALETTE = [
 const PANEL_CODE = [0x0f, 0x00, 0x06, 0x0b, 0x0d, 0x02];
 const BLACK = PALETTE[0];
 const RED = PALETTE[2];
+const YELLOW = PALETTE[3];
 const WHITE = PALETTE[1];
 // 写真全体の平均輝度（0-255）がこの値未満なら、余白を黒にする
 const DARK_LUMA = 80;
 // 日付フォントのサイズと、年・月・日の間隔（px）
-const DATE_SIZE = 20;
+const DATE_SIZE = 22;
 const DATE_GAP = 20;
 // アポストロフィの位置補正（px）。APOS_RAISE は上へ、APOS_DX は左へ（負の値）
-const APOS_RAISE = 10;
-const APOS_DX = -4;
+const APOS_RAISE = 11;
+const APOS_DX = -3;
 
 const DIGITAL_FONT_PATH =
   process.env.DIGITAL_FONT_PATH || "/usr/share/fonts/truetype/dseg/DSEG7Classic-Regular.ttf";
@@ -142,9 +143,10 @@ function stampText(ctx, rgb, draw) {
   const px = image.data;
   for (let i = 0; i < W * H; i++) {
     const solid = px[i * 4 + 3] >= 128;
-    px[i * 4] = rgb[0];
-    px[i * 4 + 1] = rgb[1];
-    px[i * 4 + 2] = rgb[2];
+    const c = typeof rgb === "function" ? rgb(i % W, Math.floor(i / W)) : rgb;
+    px[i * 4] = c[0];
+    px[i * 4 + 1] = c[1];
+    px[i * 4 + 2] = c[2];
     px[i * 4 + 3] = solid ? 255 : 0;
   }
   octx.putImageData(image, 0, 0);
@@ -188,8 +190,8 @@ async function renderFrame(photo) {
 
   if (photo.date) {
     const chars = [...`'${photo.date}`];
-    stampText(ctx, RED, (c) => {
-      c.font = `${DATE_SIZE}px "Digital Numbers"`;
+    stampText(ctx, (x, y) => ((x + y) % 2 ? RED : YELLOW), (c) => {
+      c.font = `bold ${DATE_SIZE}px "Digital Numbers"`;
       c.textAlign = "left";
       const widths = chars.map((ch) => (ch === " " ? DATE_GAP : c.measureText(ch).width));
       const total = widths.reduce((a, b) => a + b, 0);
@@ -203,17 +205,29 @@ async function renderFrame(photo) {
     });
   }
 
-  const caption = `${photo.camera} | ${photo.lens}`;
+  const captionFont = (s) => `${s}px Helvetica, Arial, sans-serif`;
+  const captionLayout = (s) => {
+    ctx.font = captionFont(s);
+    const gap = Math.round(s * 0.4);
+    const barW = Math.max(2, Math.round(s / 12));
+    const camW = ctx.measureText(photo.camera).width;
+    const lensW = ctx.measureText(photo.lens).width;
+    return { gap, barW, camW, total: camW + gap * 2 + barW + lensW };
+  };
   let size = 32;
-  ctx.font = `${size}px Helvetica, Arial, sans-serif`;
-  while (ctx.measureText(caption).width > BOX.w && size > 16) {
-    size -= 2;
-    ctx.font = `${size}px Helvetica, Arial, sans-serif`;
-  }
+  while (captionLayout(size).total > BOX.w && size > 16) size -= 2;
+  const { gap, barW, camW, total } = captionLayout(size);
+  ctx.font = captionFont(size);
+  const capH = Math.round(ctx.measureText("H").actualBoundingBoxAscent);
+  const baseY = dy + dh + 64;
+  const x0 = Math.round(W / 2 + SHIFT_X - total / 2);
+  const barX = x0 + camW + gap;
   stampText(ctx, captionColor, (c) => {
-    c.font = `${size}px Helvetica, Arial, sans-serif`;
-    c.textAlign = "center";
-    c.fillText(caption, W / 2 + SHIFT_X, dy + dh + 64);
+    c.font = captionFont(size);
+    c.textAlign = "left";
+    c.fillText(photo.camera, x0, baseY);
+    c.fillRect(barX, baseY - capH, barW, capH);
+    c.fillText(photo.lens, barX + barW + gap, baseY);
   });
 
   snapToPalette(ctx);
