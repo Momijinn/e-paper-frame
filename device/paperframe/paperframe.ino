@@ -17,6 +17,9 @@ static const uint32_t FRAME_BYTES = 960000;
 static const uint32_t RETRY_S = 15 * 60;
 static const int UPDATE_HOURS[] = {6, 9, 12, 15, 18, 21};
 
+RTC_DATA_ATTR bool retryPending = false;
+RTC_DATA_ATTR time_t nextUpdateAt = 0;
+
 bool connectWifi() {
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
@@ -92,38 +95,73 @@ void sleepFor(uint32_t seconds) {
   esp_deep_sleep_start();
 }
 
+bool updateFrame() {
+  uint8_t* buf = (uint8_t*)ps_malloc(FRAME_BYTES);
+  Serial.printf("buf=%p\n", buf);
+  if (!buf) {
+    Serial.println("ps_malloc NG");
+    return false;
+  }
+  bool ok = false;
+  if (!fetchFrame(buf)) {
+    Serial.println("fetch NG");
+  } else {
+    Serial.println("fetch OK");
+    WiFi.disconnect(true);
+    if (drawFrame(buf)) {
+      Serial.println("draw done");
+      ok = true;
+    }
+  }
+  free(buf);
+  return ok;
+}
+
 void setup() {
   Serial.begin(115200);
   uint32_t t0 = millis();
   while (!Serial && millis() - t0 < 3000) delay(10);
   delay(500);
   Serial.println("boot");
-  uint32_t sleepS = RETRY_S;
+
+  const bool timerWake = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
+  bool synced = false;
+  bool ok = false;
 
   if (!connectWifi()) {
     Serial.printf("wifi NG status=%d\n", WiFi.status());
   } else if (!syncTime()) {
     Serial.println("ntp NG");
   } else {
+    synced = true;
     Serial.println("wifi/ntp OK");
-    uint8_t* buf = (uint8_t*)ps_malloc(FRAME_BYTES);
-    Serial.printf("buf=%p\n", buf);
-    if (!buf) {
-      Serial.println("ps_malloc NG");
-    } else if (!fetchFrame(buf)) {
-      Serial.println("fetch NG");
-    } else {
-      Serial.println("fetch OK");
+    time_t now;
+    time(&now);
+    if (timerWake && !retryPending && now < nextUpdateAt) {
+      Serial.println("early wake, wait for update time");
       WiFi.disconnect(true);
-      if (drawFrame(buf)) {
-        Serial.println("draw done");
-        sleepS = secondsUntilNextUpdate();
-      }
+      sleepFor(nextUpdateAt - now);
     }
-    free(buf);
+    ok = updateFrame();
   }
 
   WiFi.disconnect(true);
+
+  uint32_t sleepS = RETRY_S;
+  if (!ok && !retryPending) {
+    retryPending = true;
+  } else {
+    retryPending = false;
+    if (synced) {
+      sleepS = secondsUntilNextUpdate();
+      time_t now;
+      time(&now);
+      nextUpdateAt = now + sleepS;
+    } else {
+      nextUpdateAt = 0;
+    }
+  }
+
   Serial.printf("sleep %u s\n", (unsigned)sleepS);
   Serial.flush();
   sleepFor(sleepS);
