@@ -15,6 +15,11 @@ static const uint16_t W = 1200;
 static const uint16_t H = 1600;
 static const uint32_t FRAME_BYTES = 960000;
 static const uint32_t RETRY_S = 15 * 60;
+static const uint32_t MAX_SLEEP_S = 60 * 60;
+static const uint32_t NIGHT_MAX_SLEEP_S = 10 * 3600;
+static const int NIGHT_START_H = 21;
+static const int NIGHT_END_H = 6;
+static const uint32_t WAKE_MARGIN_S = 5 * 60;
 static const int UPDATE_HOURS[] = {6, 9, 12, 15, 18, 21};
 
 RTC_DATA_ATTR bool retryPending = false;
@@ -95,6 +100,22 @@ void sleepFor(uint32_t seconds) {
   esp_deep_sleep_start();
 }
 
+uint32_t maxSleepS() {
+  time_t now;
+  time(&now);
+  struct tm t;
+  localtime_r(&now, &t);
+  const bool night = t.tm_hour >= NIGHT_START_H || t.tm_hour < NIGHT_END_H;
+  return night ? NIGHT_MAX_SLEEP_S : MAX_SLEEP_S;
+}
+
+uint32_t sleepChunk(uint32_t remaining) {
+  const uint32_t maxS = maxSleepS();
+  if (remaining > maxS) return maxS;
+  if (remaining > WAKE_MARGIN_S) return remaining - WAKE_MARGIN_S;
+  return remaining;
+}
+
 bool updateFrame() {
   uint8_t* buf = (uint8_t*)ps_malloc(FRAME_BYTES);
   Serial.printf("buf=%p\n", buf);
@@ -137,10 +158,13 @@ void setup() {
     Serial.println("wifi/ntp OK");
     time_t now;
     time(&now);
-    if (timerWake && !retryPending && now < nextUpdateAt) {
+    if (timerWake && now < nextUpdateAt) {
       Serial.println("early wake, wait for update time");
       WiFi.disconnect(true);
-      sleepFor(nextUpdateAt - now);
+      uint32_t waitS = sleepChunk((uint32_t)(nextUpdateAt - now));
+      Serial.printf("sleep %u s\n", (unsigned)waitS);
+      Serial.flush();
+      sleepFor(waitS);
     }
     ok = updateFrame();
   }
@@ -153,10 +177,10 @@ void setup() {
   } else {
     retryPending = false;
     if (synced) {
-      sleepS = secondsUntilNextUpdate();
       time_t now;
       time(&now);
-      nextUpdateAt = now + sleepS;
+      nextUpdateAt = now + secondsUntilNextUpdate();
+      sleepS = sleepChunk((uint32_t)(nextUpdateAt - now));
     } else {
       nextUpdateAt = 0;
     }
